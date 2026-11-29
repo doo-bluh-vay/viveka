@@ -53,7 +53,7 @@ def log_function_call(func):
 
 
 # Constants
-VERSION = "0.0.5"
+VERSION = "0.0.6"
 NAV_API_URL = "https://portal.amfiindia.com/spages/NAVAll.txt"
 NAV_API_URL_TIMEOUT = 30 # Seconds
 FUND_HOUSE_CONCENTRATION_LIMIT_PERCENT = 25
@@ -65,7 +65,7 @@ GDP_DATA_FILE = "config/gdp_inflation_info.json"
 NIFTY50_DATA_FILE = "config/hdfc_nifty50_nav.json"
 FLEXICAP1_DATA_FILE = "config/hdfc_flexicap_nav.json"
 FLEXICAP2_DATA_FILE = "config/franklintempleton_flexicap_nav.json"
-XIRR_ASSET_TYPES = ['EQUITY','DEBT','GOLD']
+XIRR_ASSET_TYPES = ['EQUITY','DEBT','PRECIOUS_METALS']
 OPTIMUM_FUNDS = [5,2,2]
 
 # Globals
@@ -93,9 +93,9 @@ def classify_funds(dict_of_investor_statements):
                 asset_type = cas_detailed_scheme["type"]
                 isin = cas_detailed_scheme["isin"]
                 if isin is not None:
-                    if 'GOLD' in scheme_name.upper():
+                    if 'GOLD' in scheme_name.upper() or 'SILVER' in scheme_name.upper():
                         map_classified_funds[isin] = {
-                                                        'ASSET_TYPE':'GOLD',
+                                                        'ASSET_TYPE':'PRECIOUS_METALS',
                                                         'DEFICIENT_DATA':dict.fromkeys(investor_names, False),
                                                         'ACTIVE_FUND':dict.fromkeys(investor_names, False)
                                                      }
@@ -417,10 +417,14 @@ def compute_full_xirr(dict_of_investor_statements):
                     xirr_date_list.extend(cas_detailed_json_df_temp['date'].tolist())
                     xirr_value_list.extend( cas_detailed_json_df_temp['amount'].tolist())
             if total_counter > 0 :
-                computed_xirr = round(xirr(xirr_date_list,xirr_value_list)*100,2)
-                print(Fore.GREEN + f"\r  {" ":40.40}| {xirr_asset_type:10.10} XIRR = {computed_xirr}\033[K", end="\n", flush=True)
+                computed_xirr = xirr(xirr_date_list,xirr_value_list)
+                if ( computed_xirr == -1.0 ):
+                    print(Fore.YELLOW + f"\r  {" ":40.40}| {xirr_asset_type:15.15} XIRR = COULD NOT COMPUTE\033[K", end="\n", flush=True)    
+                else:
+                    computed_xirr_percent = round(computed_xirr*100,2)
+                    print(Fore.GREEN + f"\r  {" ":40.40}| {xirr_asset_type:15.15} XIRR = {computed_xirr_percent}\033[K", end="\n", flush=True)
             else:
-                print(Fore.GREEN + f"\r  {" ":40.40}| {xirr_asset_type:10.10} XIRR = No Funds Found\033[K", end="\n", flush=True)
+                print(Fore.GREEN + f"\r  {" ":40.40}| {xirr_asset_type:15.15} XIRR = No Funds Found\033[K", end="\n", flush=True)
     except Exception as e:  
         logger.exception(f"EXCEPTION: {type(e).__name__}, {e.args}, {str(e)}")
         print(Fore.GREEN + f"\r  {"COMPUTE XIRR":40.40}| XIRR Computation Failed\033[K", end="\n", flush=True)
@@ -459,16 +463,21 @@ def compute_schemewise_xirr(dict_of_investor_statements):
                             market_date = datetime.strptime(cas_summary_valudate, "%Y-%m-%d").date()
                             if market_value > 0:
                                 cas_detailed_json_df_scheme = cas_detailed_json_df_scheme_all[cas_detailed_json_df_scheme_all['isin'] == isin].copy()                    
-                                cas_detailed_json_df_scheme.loc[len(cas_detailed_json_df_scheme)] = \
-                                    [isin, pd.Timestamp(market_date) , float(market_value)*-1]
+                                new_row = {'isin': isin, 'date': pd.Timestamp(market_date), 'amount' : market_value*-1}
+                                cas_detailed_json_df_scheme = pd.concat([cas_detailed_json_df_scheme, pd.DataFrame([new_row])], ignore_index=True)                            
                                 xirr_date_list.extend(cas_detailed_json_df_scheme['date'].tolist())
                                 xirr_value_list.extend( cas_detailed_json_df_scheme['amount'].tolist())
                     break
                 if isin_found:
                     break
         if len(xirr_date_list) > 0 and len(xirr_value_list) > 0:
-            computed_xirr = round(xirr(xirr_date_list, xirr_value_list)*100,2)
-            print(Fore.GREEN + f"  {' ':40.40}| {scheme:60.60}| XIRR = {computed_xirr}")
+            computed_xirr = xirr(xirr_date_list,xirr_value_list)
+            if ( computed_xirr == -1.0 ):
+                print(Fore.YELLOW + f"  {' ':40.40}| {scheme:60.60}| XIRR = COULD NOT COMPUTE")
+            else:
+                computed_xirr_percent = round(computed_xirr*100,2)
+                print(Fore.GREEN + f"  {' ':40.40}| {scheme:60.60}| XIRR = {computed_xirr_percent}")
+
 
 @log_function_call
 def search_for_regular_plans(schemewise_latest_nav):
